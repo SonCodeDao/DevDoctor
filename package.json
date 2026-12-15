@@ -1,0 +1,11 @@
+{
+  "name": "devdoctor-local",
+  "version": "0.1.0",
+  "description": "Local, read-only developer environment diagnostics",
+  "type": "module",
+  "bin": {"devdoctor": "src/cli.js"},
+  "scripts": {"test": "node --test", "scan": "node src/cli.js scan"},
+  "engines": {"node": ">=20"},
+  "license": "MIT",
+  "files": ["src", "README.md", "LICENSE"]
+}
