@@ -1,6 +1,19 @@
 # Changelog
 
-## 0.2.0 — Release candidate
+## 0.3.0 — Unreleased
+
+- Check the Java compiler (`javac`) and require a full JDK when `JAVA_HOME` is configured.
+- Compare the Java runtime, compiler, and Maven-reported Java major versions, including legacy Java 8 version strings.
+- Check the optional `MAVEN_HOME` installation root and the selected project's Maven wrapper files without executing wrappers or downloading dependencies.
+- Recommend the project wrapper when system Maven fails and the expected wrapper files exist.
+- Add `all`, `auto`, `java` and `node` scan profiles so unrelated tool checks can be skipped while preserving the default full scan.
+- Analyze direct compiler requirements in a local Maven POM, including simple property references and Spring Boot parent projects, and warn when the reported JDK major version is older.
+- Add a pinned XML parser with a lockfile, bounded reads and DTD rejection; install dependencies in CI before testing.
+- Add regression tests for mismatches, incomplete configurations, legacy versions, command failures, and both Windows and POSIX wrapper layouts.
+
+The existing JSON report structure is preserved. Additional check IDs affect summary counts and may generate additional warnings. The `JAVA_HOME` check now requires the JDK compiler in addition to the runtime.
+
+## 0.2.0 — Released 2026-12-18
 
 - Add PATH diagnostics for unset, empty, relative and unavailable directory entries without exposing paths in reports.
 - Distinguish missing commands, timeouts, permissions, terminating signals and unsuccessful command exits.
