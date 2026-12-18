@@ -37,9 +37,9 @@ test('remediation previews, requires confirmation, verifies mocked creation and 
   const target = path.join(dir, '.venv');
   const fakePython = path.join(dir, 'base-python'); fs.writeFileSync(fakePython, 'fixture');
   let created = 0;
-  const run = (name, args) => {
+  const run = (name, args, options) => {
     if (args.includes('venv')) { created++; fs.writeFileSync(path.join(target, 'pyvenv.cfg'), 'fixture'); return { status: 0 }; }
-    if (args.includes('pip')) return { status: 0, stdout: 'pip 24.0' };
+    if (args.includes('pip')) { assert.equal(options.timeout, 20000); return { status: 0, stdout: 'pip 24.0' }; }
     return { status: 0, stdout: JSON.stringify({ version: '3.12.0', executable: fakePython, prefix: name === 'python' || name === 'python3' || name === 'py' ? dir : target, basePrefix: dir }) };
   };
   const plan = planRemediation('python-venv', { dir, run, env: {} });

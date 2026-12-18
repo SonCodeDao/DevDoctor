@@ -67,11 +67,22 @@ export async function executeRemediation(plan, { run, confirm, platform = proces
     const created = run(executable, args, { cwd: path.dirname(plan.target), timeout: 120000 });
     if (commandFailure(created)) return { status: 'failed', detail: 'Python virtual environment creation failed.', recovery: plan.recovery };
     const python = path.join(plan.target, platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
-    const metadata = run(python, ['-I', '-c', metadataScript]);
-    const pip = run(python, ['-I', '-m', 'pip', '--version']);
-    const verified = !commandFailure(metadata) && !commandFailure(pip) && fs.existsSync(path.join(plan.target, 'pyvenv.cfg')) &&
-      fs.realpathSync(JSON.parse(metadata.stdout).prefix) === fs.realpathSync(plan.target) && /^pip\s+\S+/m.test(pip.stdout || '');
+    const metadata = run(python, ['-I', '-c', metadataScript], { timeout: 20000, cwd: path.dirname(plan.target) });
+    const pip = run(python, ['-I', '-m', 'pip', '--version'], { timeout: 20000, cwd: path.dirname(plan.target) });
+    const canonical = value => {
+      const resolved = path.normalize(fs.realpathSync.native(value));
+      return platform === 'win32' ? resolved.toLowerCase() : resolved;
+    };
+    const failures = [];
+    const metadataFailure = commandFailure(metadata);
+    const pipFailure = commandFailure(pip);
+    if (metadataFailure) failures.push(`Interpreter: ${metadataFailure}`);
+    else if (canonical(JSON.parse(metadata.stdout).prefix) !== canonical(plan.target)) failures.push('Interpreter prefix does not match the new environment');
+    if (pipFailure) failures.push(`pip: ${pipFailure}`);
+    else if (!/^pip\s+\S+/m.test(pip.stdout || '')) failures.push('pip version could not be read');
+    if (!fs.existsSync(path.join(plan.target, 'pyvenv.cfg'))) failures.push('Missing pyvenv.cfg');
+    const verified = failures.length === 0;
     return verified ? { status: 'resolved', detail: 'Virtual environment created, its interpreter and pip verified. Activate .venv before running project commands.', recovery: plan.recovery }
-      : { status: 'failed', detail: 'Creation finished but verification did not pass.', recovery: plan.recovery };
+      : { status: 'failed', detail: `Creation finished but verification did not pass: ${failures.join('; ')}.`, recovery: plan.recovery };
   } catch { return { status: 'failed', detail: 'Creation or verification failed.', recovery: plan.recovery }; }
 }
