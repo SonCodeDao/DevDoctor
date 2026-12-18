@@ -5,7 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { checkTool, checkHome, checkJavaHome, checkMavenWrapper, checkPath, inspectProject, checkPort, probePort, scan, version } from '../src/diagnostics.js';
+import { checkTool, checkHome, checkJavaHome, checkMavenWrapper, checkPath, inspectProject, checkGitIdentity, checkPort, probePort, scan, version } from '../src/diagnostics.js';
 test('version from stderr is recognized', () => assert.equal(checkTool('java', [], '', () => ({ status: 0, stderr: 'java 21' })).detail, 'java 21'));
 test('missing executable warns', () => assert.equal(checkTool('mvn', [], '', () => ({ error: { code: 'ENOENT' } })).status, 'warn'));
 test('timeout warns', () => assert.equal(checkTool('git', [], '', () => ({ error: { code: 'ETIMEDOUT' } })).status, 'warn'));
@@ -24,11 +24,13 @@ test('PATH detects unset, relative, empty and unavailable entries without reveal
   const check = checkPath({ PATH: '/bin:private::/secret' }, 'linux', p => p === '/bin');
   assert.equal(check.status, 'warn');
   assert.match(check.detail, /2 empty or relative; 1 unavailable/);
+  assert.match(check.hint, /empty\/relative entries 2, 3; unavailable entries 4/);
   assert.doesNotMatch(JSON.stringify(check), /private|secret/);
 });
 test('Windows PATH uses case-insensitive key and Windows path rules', () => {
   const check = checkPath({ Path: '"C:\\Program Files\\Git";D:\\tools' }, 'win32', p => ['C:\\Program Files\\Git', 'D:\\tools'].includes(p));
   assert.equal(check.status, 'pass');
+  assert.equal(checkPath({ PATH: '\\rooted-but-not-drive-qualified' }, 'win32', () => true).status, 'warn');
 });
 test('unset home is informational', () => assert.equal(checkHome('JAVA_HOME', undefined, []).status, 'info'));
 test('invalid home warns', () => assert.equal(checkHome('JAVA_HOME', '/jdk', ['bin/java'], () => false).status, 'warn'));
@@ -60,6 +62,20 @@ test('Maven wrapper distinguishes absent, complete and incomplete platform files
   assert.match(checkMavenWrapper(root, 'linux', exists([config])).detail, /Missing mvnw/);
 });
 test('project marker detected', () => assert.match(inspectProject('/project', p => path.basename(p) === 'pom.xml').detail, /pom.xml/));
+test('Git commit identity is checked without exposing values or using a shell', () => {
+  const dir = path.resolve('project with spaces');
+  const calls = [];
+  const check = checkGitIdentity(dir, (name, args) => {
+    calls.push([name, ...args]);
+    return { status: 0, stdout: 'private-value' };
+  }, () => true);
+  assert.equal(check.status, 'pass');
+  assert.doesNotMatch(JSON.stringify(check), /private-value/);
+  assert.deepEqual(calls[0], ['git', '-C', dir, 'config', '--get', 'user.name']);
+  assert.equal(checkGitIdentity(dir, () => ({ status: 1 }), () => true).status, 'warn');
+  assert.equal(checkGitIdentity(dir, () => ({ status: 128 }), () => true).status, 'info');
+  assert.equal(checkGitIdentity(dir, () => { throw new Error('Unexpected execution'); }, () => false).status, 'info');
+});
 test('one open loopback warns', async () => assert.equal((await checkPort(8080, (_, host) => host === '::1' ? 'open' : 'closed')).status, 'warn'));
 test('both refused passes', async () => assert.equal((await checkPort(8080, () => 'closed')).status, 'pass'));
 test('inconclusive probe is not a pass', async () => assert.equal((await checkPort(8080, () => 'unknown')).status, 'info'));
@@ -71,20 +87,33 @@ test('real local listener is detected', async () => {
 });
 test('scan returns correct counts', async () => {
   const r = await scan({ env: {}, run: () => ({ status: 0, stdout: 'version' }), exists: () => false, probe: () => 'closed' });
-  assert.deepEqual(r.summary, {pass: 7, warn: 1, info: 8});
+  assert.deepEqual(r.summary, {pass: 2, warn: 1, info: 2});
+  assert.deepEqual(r.profiles, ['general']);
   assert.equal(r.checks.find(check => check.id === 'PATH').status, 'warn');
+});
+test('repeated port selection deduplicates ports and preserves their checks', async () => {
+  const probed = [];
+  const r = await scan({ profile: 'general', env: {}, exists: () => false, run: () => ({ status: 0, stdout: 'git' }), ports: [3000, 8080, 3000], probe: (port, host) => {
+    probed.push([port, host]);
+    return port === 3000 ? 'open' : 'closed';
+  } });
+  assert.equal(probed.length, 4);
+  assert.equal(r.checks.filter(check => check.id.startsWith('tcp:')).length, 2);
+  assert.equal(r.checks.find(check => check.id === 'tcp:3000').status, 'warn');
+  assert.equal(r.checks.find(check => check.id === 'tcp:8080').status, 'pass');
+  await assert.rejects(scan({ ports: [0] }), /Ports must be/);
 });
 async function scanJava(responses, options = {}) {
   const calls = [];
   const report = await scan({
-    env: {}, exists: () => false, probe: () => 'closed',
+    profile: 'java', env: {}, exists: () => false, probe: () => 'closed', readProjectFile: () => undefined,
     run(name) {
       calls.push(name);
       return responses[name] || { status: 0, stdout: 'version' };
     },
     ...options,
   });
-  return { checks: Object.fromEntries(report.checks.map(check => [check.id, check])), calls };
+  return { checks: Object.fromEntries(report.checks.map(check => [check.id, check])), calls, profiles: report.profiles };
 }
 
 test('Java and Maven diagnostics compare major versions from full output without rerunning tools', async () => {
@@ -150,21 +179,23 @@ test('Java profile runs only Java, Maven and shared tools and evaluates project 
 });
 test('Node profile does not inspect or execute Java-related tools or files', async () => {
   const { checks, calls } = await scanJava({}, { profile: 'node', readPom: () => { throw new Error('Unexpected POM read'); } });
-  assert.deepEqual(calls, ['node', 'npm', 'git']);
+  assert.deepEqual(calls, ['git', 'node', 'npm']);
   assert.equal(checks.java, undefined);
   assert.equal(checks['maven-project-java'], undefined);
   assert.equal(checks['tcp:8080'].status, 'pass');
 });
-test('automatic profile selects a single ecosystem, or all for mixed and unknown projects', async () => {
-  for (const [markers, expected] of [
-    [['pom.xml'], ['java', 'javac', 'mvn', 'git']],
-    [['package.json'], ['node', 'npm', 'git']],
-    [['build.gradle'], ['java', 'javac', 'git']],
-    [['pom.xml', 'package.json'], ['java', 'javac', 'mvn', 'node', 'npm', 'git']],
-    [[], ['java', 'javac', 'mvn', 'node', 'npm', 'git']],
+test('automatic profile selects relevant ecosystems, or general checks for unknown projects', async () => {
+  for (const [markers, expected, selectedProfiles] of [
+    [['pom.xml'], ['java', 'javac', 'mvn', 'git'], ['java']],
+    [['package.json'], ['git', 'node', 'npm'], ['node']],
+    [['build.gradle'], ['java', 'javac', 'git'], ['java']],
+    [['pom.xml', 'package.json'], ['java', 'javac', 'mvn', 'git', 'node', 'npm'], ['java', 'node']],
+    [['pyproject.toml', 'Dockerfile'], undefined, ['python', 'docker']],
+    [[], ['git'], ['general']],
   ]) {
-    const { calls } = await scanJava({}, { profile: 'auto', projectFileExists: p => markers.includes(path.basename(p)) });
-    assert.deepEqual(calls, expected);
+    const { calls, profiles } = await scanJava({}, { profile: 'auto', projectFileExists: p => markers.includes(path.basename(p)) });
+    if (expected) assert.deepEqual(calls, expected);
+    assert.deepEqual(profiles, selectedProfiles);
   }
 });
 test('invalid port exits 2', () => assert.equal(spawnSync(process.execPath, ['src/cli.js','scan','--port','0']).status, 2));

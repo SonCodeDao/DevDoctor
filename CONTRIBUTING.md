@@ -1,6 +1,6 @@
 # Contributing to DevDoctor
 
-Use Node.js 22 or 24 and clone the repository. Install locked dependencies with `npm ci --ignore-scripts`, create a topic branch, make focused changes, and run `npm test` before opening a pull request. The single direct runtime dependency is a strict XML parser for local Maven POM diagnostics. Justify any additional dependencies and include lockfile updates.
+Use a supported Node.js 22 or 24 LTS patch release. Install locked dependencies with `npm ci --ignore-scripts`, create a topic branch, make focused changes, and run `npm test` before opening a pull request. Run `npm run test:smoke -- <profile>` with the required tools installed for changes affecting live diagnostics. The runtime dependencies provide XML/TOML parsing and SemVer/PEP 440 evaluation. Justify any new dependency and include lockfile updates.
 
 For diagnostic changes, add tests for successful checks, missing tools, invalid configuration and inconclusive results where relevant. Keep diagnostics read-only, use fixed command arguments, and avoid placing user input in shell commands. Preserve the JSON report structure where practical.
 

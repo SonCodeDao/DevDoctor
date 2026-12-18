@@ -3,33 +3,48 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { checkMavenProject } from './maven-project.js';
+import { scanNodeProject } from './node-project.js';
+import { scanPythonProject } from './python-project.js';
+import { dockerMarkers, scanDockerProject } from './docker-project.js';
+import { commandOutput, finding as result } from './check-utils.js';
 
 export const version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-const result = (id, status, detail, hint = '') => ({ id, status, detail, hint });
 const definitions = [
   ['java', ['-version'], 'Install the JDK required by your project and verify PATH.'],
   ['javac', ['-version'], 'Install a full JDK and verify that its bin directory is on PATH.'],
   ['mvn', ['-version'], 'Install Maven or use the project Maven wrapper if available.'],
-  ['node', ['--version'], 'Install a supported Node.js LTS release.'],
-  ['npm', ['--version'], 'Install npm with Node.js and verify PATH.'],
   ['git', ['--version'], 'Install Git and reopen your terminal.'],
 ];
-export const profiles = ['all', 'auto', 'java', 'node'];
-const javaTools = ['java', 'javac', 'mvn'];
-const nodeTools = ['node', 'npm'];
+const specialties = ['java', 'node', 'python', 'docker'];
+export const profiles = ['auto', 'general', 'all', ...specialties];
+const projectMarkers = {
+  maven: ['pom.xml', 'mvnw', 'mvnw.cmd'],
+  gradle: ['build.gradle', 'build.gradle.kts'],
+  node: ['package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb', '.nvmrc', '.node-version'],
+  python: ['pyproject.toml', 'requirements.txt', 'setup.py', 'setup.cfg', 'Pipfile', 'Pipfile.lock', 'poetry.lock', 'uv.lock', '.python-version', '.venv/pyvenv.cfg'],
+  docker: dockerMarkers,
+};
+const dependencyManagers = ['npm', 'pnpm', 'yarn', 'bun', 'uv', 'poetry', 'pipenv'];
 export function runVersion(name, args) {
-  // Names and arguments are fixed by definitions; never interpolate user input into a shell.
-  const batch = process.platform === 'win32' && ['npm', 'mvn'].includes(name);
+  // Only fixed version commands are sent through the Windows command interpreter.
+  const batch = process.platform === 'win32' && (name === 'mvn' || dependencyManagers.includes(name));
+  if (batch && (args.length !== 1 || args[0] !== (name === 'mvn' ? '-version' : '--version'))) {
+    return { error: { code: 'EINVAL' } };
+  }
+  const options = { encoding: 'utf8', timeout: 4000, windowsHide: true };
+  if (dependencyManagers.includes(name)) {
+    options.cwd = path.dirname(process.execPath);
+    options.env = { ...process.env, COREPACK_ENABLE_NETWORK: '0', COREPACK_ENABLE_PROJECT_SPEC: '0',
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', YARN_ENABLE_NETWORK: '0', YARN_IGNORE_PATH: '1',
+      npm_config_offline: 'true', npm_config_manage_package_manager_versions: 'false', npm_config_update_notifier: 'false',
+      UV_OFFLINE: 'true', PIP_DISABLE_PIP_VERSION_CHECK: '1' };
+  }
   return batch
-    ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', name, ...args], { encoding: 'utf8', timeout: 4000, windowsHide: true })
-    : spawnSync(name, args, { encoding: 'utf8', timeout: 4000, windowsHide: true });
+    ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', name, ...args], options)
+    : spawnSync(name, args, options);
 }
 export function checkTool(name, args, hint, run = runVersion) {
   return describeTool(name, hint, run(name, args));
-}
-
-function commandOutput(r) {
-  return `${r.stdout || ''}\n${r.stderr || ''}`.replace(/\x1b\[[0-9;]*m/g, '').trim();
 }
 
 function describeTool(name, hint, r) {
@@ -87,16 +102,18 @@ export function checkPath(env, platform = process.platform, directoryExists = is
 
   const pathApi = platform === 'win32' ? path.win32 : path.posix;
   const entries = value.split(pathApi.delimiter);
-  let relative = 0;
-  let unavailable = 0;
-  for (const entry of entries) {
+  const relative = [];
+  const unavailable = [];
+  for (const [index, entry] of entries.entries()) {
     const directory = platform === 'win32' ? entry.replace(/^"(.*)"$/, '$1') : entry;
-    if (!directory || !pathApi.isAbsolute(directory)) relative++;
-    else if (!directoryExists(directory)) unavailable++;
+    if (!directory || !pathApi.isAbsolute(directory) || (platform === 'win32' && pathApi.parse(directory).root.length === 1)) relative.push(index + 1);
+    else if (!directoryExists(directory)) unavailable.push(index + 1);
   }
-  if (relative || unavailable) {
-    return result('PATH', 'warn', `${entries.length} entries; ${relative} empty or relative; ${unavailable} unavailable`,
-      'Review PATH for empty, relative, missing or inaccessible directories.');
+  if (relative.length || unavailable.length) {
+    const positions = values => values.slice(0, 8).join(', ') + (values.length > 8 ? ', …' : '');
+    const locations = [relative.length && `empty/relative entries ${positions(relative)}`, unavailable.length && `unavailable entries ${positions(unavailable)}`].filter(Boolean).join('; ');
+    return result('PATH', 'warn', `${entries.length} entries; ${relative.length} empty or relative; ${unavailable.length} unavailable`,
+      `Review PATH positions (1-based): ${locations}.`);
   }
   return result('PATH', 'pass', `${entries.length} entries; all are accessible directories`);
 }
@@ -134,9 +151,23 @@ export function checkMavenWrapper(dir, platform = process.platform, exists = isF
   return result(id, 'pass', 'Platform wrapper script and configuration file exist');
 }
 export function inspectProject(dir, exists = fs.existsSync) {
-  const markers = ['pom.xml', 'build.gradle', 'build.gradle.kts', 'package.json', 'mvnw', 'mvnw.cmd', '.git'];
+  const markers = [...new Set([...Object.values(projectMarkers).flat(), '.git'])];
   const found = markers.filter(name => exists(path.join(dir, name)));
   return result('project', 'info', found.length ? found.join(', ') : 'No supported project markers found', 'Markers indicate project type, not compatibility.');
+}
+
+export function checkGitIdentity(dir, run, exists = fs.existsSync) {
+  const id = 'git-identity';
+  if (!exists(path.join(dir, '.git'))) return result(id, 'info', 'No Git repository marker in the selected directory');
+  const keys = ['user.name', 'user.email'];
+  const values = keys.map(key => run('git', ['-C', dir, 'config', '--get', key]));
+  if (values.some(value => value.error || value.signal || ![0, 1].includes(value.status))) {
+    return result(id, 'info', 'Could not read the effective Git commit identity', 'Check repository access and Git configuration.');
+  }
+  const missing = keys.filter((_, index) => values[index].status !== 0 || !values[index].stdout?.trim());
+  return missing.length
+    ? result(id, 'warn', `Git commit identity is missing ${missing.join(' and ')}`, 'Configure the intended Git commit name and email for this repository.')
+    : result(id, 'pass', 'Git commit name and email are configured');
 }
 export function probePort(port, host) {
   return new Promise(resolve => {
@@ -157,30 +188,25 @@ export async function checkPort(port, probe = probePort) {
   return result(id, 'info', 'No listener confirmed; at least one probe was inconclusive');
 }
 export async function scan({
-  dir = process.cwd(), port = 8080, profile = 'all', env = process.env, run = runVersion, exists = fs.existsSync,
+  dir = process.cwd(), port = 8080, ports = [port], profile = 'auto', env = process.env, run = runVersion, exists = fs.existsSync,
   homeExists = exists === fs.existsSync ? isFile : exists,
   projectFileExists = exists === fs.existsSync ? isFile : exists,
-  directoryExists = isDirectory, probe = probePort, readPom,
+  directoryExists = isDirectory, probe = probePort, readPom, readProjectFile, dockerProbe,
 } = {}) {
-  if (!profiles.includes(profile)) throw new Error('Profile must be all, auto, java, or node.');
-  let gradleWithoutMaven = false;
-  if (profile === 'auto') {
-    const mavenProject = ['pom.xml', 'mvnw', 'mvnw.cmd']
-      .some(marker => projectFileExists(path.join(dir, marker)));
-    const gradleProject = ['build.gradle', 'build.gradle.kts']
-      .some(marker => projectFileExists(path.join(dir, marker)));
-    const javaProject = mavenProject || gradleProject;
-    gradleWithoutMaven = gradleProject && !mavenProject;
-    const nodeProject = projectFileExists(path.join(dir, 'package.json'));
-    profile = javaProject === nodeProject ? 'all' : javaProject ? 'java' : 'node';
+  if (!profiles.includes(profile)) throw new Error(`Profile must be one of: ${profiles.join(', ')}.`);
+  if (!Array.isArray(ports) || !ports.length || ports.some(value => !Number.isInteger(value) || value < 1 || value > 65535)) {
+    throw new Error('Ports must be integers between 1 and 65535.');
   }
-  const includesJava = profile !== 'node';
-  const includesNode = profile !== 'java';
-  const includesMaven = includesJava && !gradleWithoutMaven;
+  const hasMarker = key => projectMarkers[key].some(marker => projectFileExists(path.join(dir, marker)));
+  const mavenProject = profile === 'auto' && hasMarker('maven');
+  const gradleProject = profile === 'auto' && hasMarker('gradle');
+  const detected = profile === 'auto' ? specialties.filter(name => name === 'java' ? mavenProject || gradleProject : hasMarker(name)) : [];
+  const selectedProfiles = profile === 'all' ? specialties : profile === 'auto' ? (detected.length ? detected : ['general']) : [profile];
+  const includesJava = selectedProfiles.includes('java');
+  const includesMaven = includesJava && !(profile === 'auto' && gradleProject && !mavenProject);
   const javaVersions = {};
   const wrapper = includesMaven ? checkMavenWrapper(dir, process.platform, projectFileExists) : undefined;
-  const selected = definitions.filter(([name]) => name === 'git' ||
-    (includesJava && javaTools.includes(name) && (name !== 'mvn' || includesMaven)) || (includesNode && nodeTools.includes(name)));
+  const selected = definitions.filter(([name]) => name === 'git' || (includesJava && (name !== 'mvn' || includesMaven)));
   const checks = selected.map(([name, args, hint]) => {
     const response = run(name, args);
     if (Object.hasOwn(javaVersionPatterns, name)) javaVersions[name] = javaMajor(name, response);
@@ -189,6 +215,7 @@ export async function scan({
       : hint;
     return describeTool(name, recommendation, response);
   });
+  if (checks.find(check => check.id === 'git')?.status === 'pass') checks.push(checkGitIdentity(dir, run, exists));
   checks.push(checkPath(env, process.platform, directoryExists));
   if (includesJava) {
     checks.push(checkJavaHome(env.JAVA_HOME, process.platform, homeExists));
@@ -204,8 +231,12 @@ export async function scan({
   if (includesJava) {
     checks.push(checkHome('CATALINA_HOME', env.CATALINA_HOME, ['bin/startup.sh', 'bin/startup.bat'], homeExists));
   }
-  checks.push(inspectProject(dir, exists), await checkPort(port, probe));
+  if (selectedProfiles.includes('node')) checks.push(...scanNodeProject({ dir, run, exists: projectFileExists, read: readProjectFile }));
+  if (selectedProfiles.includes('python')) checks.push(...scanPythonProject({ dir, env, run, exists: projectFileExists, read: readProjectFile }));
+  if (selectedProfiles.includes('docker')) checks.push(...await scanDockerProject({ dir, env, run, exists: projectFileExists, probe: dockerProbe }));
+  checks.push(inspectProject(dir, exists));
+  for (const selectedPort of new Set(ports)) checks.push(await checkPort(selectedPort, probe));
   const summary = { pass: 0, warn: 0, info: 0 };
   for (const check of checks) summary[check.status]++;
-  return { version, platform: process.platform, checks, summary };
+  return { version, platform: process.platform, profiles: [...selectedProfiles], checks, summary };
 }
