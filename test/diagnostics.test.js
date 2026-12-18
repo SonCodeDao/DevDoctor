@@ -67,12 +67,15 @@ test('Git commit identity is checked without exposing values or using a shell', 
   const calls = [];
   const check = checkGitIdentity(dir, (name, args) => {
     calls.push([name, ...args]);
-    return { status: 0, stdout: 'private-value' };
+    return { status: 0, stdout: args.at(-1) === 'user.email' ? 'private-value@example.invalid' : 'private-value' };
   }, () => true);
   assert.equal(check.status, 'pass');
   assert.doesNotMatch(JSON.stringify(check), /private-value/);
   assert.deepEqual(calls[0], ['git', '-C', dir, 'config', '--get', 'user.name']);
   assert.equal(checkGitIdentity(dir, () => ({ status: 1 }), () => true).status, 'warn');
+  const invalidEmail = checkGitIdentity(dir, () => ({ status: 0, stdout: 'private-placeholder' }), () => true);
+  assert.equal(invalidEmail.status, 'warn');
+  assert.doesNotMatch(JSON.stringify(invalidEmail), /private-placeholder/);
   assert.equal(checkGitIdentity(dir, () => ({ status: 128 }), () => true).status, 'info');
   assert.equal(checkGitIdentity(dir, () => { throw new Error('Unexpected execution'); }, () => false).status, 'info');
 });

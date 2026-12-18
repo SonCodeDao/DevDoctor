@@ -55,7 +55,7 @@ devdoctor scan --profile all
 
 | Check | What it verifies |
 | --- | --- |
-| Git | Version command and effective commit identity in a selected repository root (values remain private) |
+| Git | Version command, effective commit identity and basic email format in a selected repository root (values remain private) |
 | PATH | Whether entries are absolute, nonempty, and accessible directories, with one-based problem positions |
 | Java, javac and Maven | Whether fixed version commands run successfully |
 | JAVA_HOME | Whether the configured JDK contains both the Java runtime and compiler files for your platform |

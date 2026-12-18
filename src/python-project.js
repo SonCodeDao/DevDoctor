@@ -12,9 +12,9 @@ const metadataScript = [
   'print(json.dumps({"version":version,"prefix":os.path.realpath(sys.prefix),"basePrefix":os.path.realpath(getattr(sys,"base_prefix",sys.prefix))}))',
 ].join('\n');
 
-function findPython(run, platform) {
+function findPython(run, platform, env) {
   const candidates = platform === 'win32' ? [['python', []], ['py', ['-3']], ['python3', []]]
-    : [['python3', []], ['python', []]];
+    : env.VIRTUAL_ENV || env.CONDA_PREFIX ? [['python', []], ['python3', []]] : [['python3', []], ['python', []]];
   let allMissing = true;
   for (const [name, prefix] of candidates) {
     const response = run(name, [...prefix, '-I', '-c', metadataScript]);
@@ -98,7 +98,7 @@ function versionPin(dir, version, read) {
 }
 
 export function scanPythonProject({ dir, env, run, exists, platform = process.platform, read = readTextFile }) {
-  const interpreter = findPython(run, platform);
+  const interpreter = findPython(run, platform, env);
   const checks = [interpreter.check];
   const managerMarkers = { 'uv.lock': 'uv', 'poetry.lock': 'poetry', Pipfile: 'pipenv', 'Pipfile.lock': 'pipenv' };
   const managers = [...new Set(Object.entries(managerMarkers).filter(([file]) => exists(path.join(dir, file))).map(([, name]) => name))];

@@ -57,6 +57,12 @@ test('virtual environments, Conda, stale activation and local .venv are distingu
   assert.equal(inspect().checks['python-venv'].status, 'info');
 });
 
+test('activated POSIX environments prefer python over the global python3 command', () => {
+  const { checks, calls } = inspect({ metadata: { version: '3.12.4', prefix: '/env/venv', basePrefix: '/opt/python' }, env: { VIRTUAL_ENV: '/env/venv' } });
+  assert.equal(calls[0][0], 'python');
+  assert.equal(checks['python-venv'].status, 'pass');
+});
+
 test('uv-managed project does not treat unavailable pip as a required dependency and checks uv', () => {
   const { checks, calls } = inspect({ files: { 'uv.lock': '' }, pip: false });
   assert.equal(checks.pip.status, 'info');

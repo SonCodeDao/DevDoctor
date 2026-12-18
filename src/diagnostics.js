@@ -165,9 +165,11 @@ export function checkGitIdentity(dir, run, exists = fs.existsSync) {
     return result(id, 'info', 'Could not read the effective Git commit identity', 'Check repository access and Git configuration.');
   }
   const missing = keys.filter((_, index) => values[index].status !== 0 || !values[index].stdout?.trim());
-  return missing.length
-    ? result(id, 'warn', `Git commit identity is missing ${missing.join(' and ')}`, 'Configure the intended Git commit name and email for this repository.')
-    : result(id, 'pass', 'Git commit name and email are configured');
+  if (missing.length) return result(id, 'warn', `Git commit identity is missing ${missing.join(' and ')}`, 'Configure the intended Git commit name and email for this repository.');
+  if (!/^[^\s@<>]+@[^\s@<>]+$/.test(values[1].stdout.trim())) {
+    return result(id, 'warn', 'Git user.email is configured but does not resemble an email address', 'Review the intended Git commit email for this repository.');
+  }
+  return result(id, 'pass', 'Git commit name and email are configured');
 }
 export function probePort(port, host) {
   return new Promise(resolve => {
