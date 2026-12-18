@@ -1,29 +1,8 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { SaxesParser } from 'saxes';
+import { readTextFile } from './check-utils.js';
 
-const maximumPomBytes = 256 * 1024;
 const mavenNamespace = 'http://maven.apache.org/POM/4.0.0';
-
-function readPom(filename) {
-  const stat = fs.statSync(filename, { throwIfNoEntry: false });
-  if (!stat) return undefined;
-  if (!stat.isFile() || stat.size > maximumPomBytes) throw new Error('Unsupported POM file');
-  const descriptor = fs.openSync(filename, 'r');
-  try {
-    const buffer = Buffer.alloc(maximumPomBytes + 1);
-    let length = 0;
-    while (length < buffer.length) {
-      const bytes = fs.readSync(descriptor, buffer, length, buffer.length - length, null);
-      if (!bytes) break;
-      length += bytes;
-    }
-    if (length > maximumPomBytes) throw new Error('POM exceeds size limit');
-    return new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, length));
-  } finally {
-    fs.closeSync(descriptor);
-  }
-}
 
 function setScalar(map, key, value) {
   map.set(key, map.has(key) ? undefined : value);
@@ -110,7 +89,7 @@ function declaredJava(xml) {
   return resolved.reduce((highest, setting) => setting.major > highest.major ? setting : highest);
 }
 
-export function checkMavenProject(dir, mavenJava, compilerJava, read = readPom) {
+export function checkMavenProject(dir, mavenJava, compilerJava, read = readTextFile) {
   const id = 'maven-project-java';
   const finding = (status, detail, hint = '') => ({ id, status, detail, hint });
   let requirement;

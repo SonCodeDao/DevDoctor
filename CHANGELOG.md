@@ -1,6 +1,20 @@
 # Changelog
 
-## 0.3.0 — Unreleased
+## 1.0.0 — Unreleased
+
+- Add focused Python and Docker diagnostic profiles and a general environment profile.
+- Default to automatic multi-ecosystem project detection, with general checks for unknown projects; retain explicit `all` for a full inventory.
+- Add Node.js/npm engine, package manager, lockfile and numeric version-file checks using SemVer.
+- Check Python 3 and interpreter-specific pip, virtual or Conda environment selection, standard PEP 440 project requirements and common package managers.
+- Check Docker CLI and Compose, and verify local Engine connectivity with a read-only IPC ping. Skip remote Docker endpoints.
+- Add Git commit identity checks without exposing configured values, identify problematic PATH entry positions, and support multiple `--port` options and `--verbose`.
+- Add `profiles` to the JSON report while retaining the existing fields and exit codes.
+- Add live smoke tests and CI validation with real Python, Java/Maven, Node.js and Linux Docker tooling; run CI on pull requests, main branch pushes and manual dispatch to avoid duplicate feature-branch runs.
+- Pin parsers and version evaluators for standard project configuration formats. Require Node.js 22.11+ in the 22.x line or Node.js 24.10+.
+
+For the previous default full inventory behavior, pass `--profile all` explicitly. Automation can inspect the new `profiles` array to identify what was selected.
+
+## 0.3.0 — Released 2026-12-18
 
 - Check the Java compiler (`javac`) and require a full JDK when `JAVA_HOME` is configured.
 - Compare the Java runtime, compiler, and Maven-reported Java major versions, including legacy Java 8 version strings.

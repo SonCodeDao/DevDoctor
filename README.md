@@ -2,18 +2,18 @@
 
 [![CI](https://github.com/SonCodeDao/devdoctor/actions/workflows/ci.yml/badge.svg)](https://github.com/SonCodeDao/devdoctor/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-DevDoctor is a local CLI for diagnosing development environment and project setup issues. It checks Java, Maven, Node.js and Git, compares Maven compiler requirements with the installed JDK, and provides actionable findings without automatically changing system configuration. It uses the `saxes` XML parser for bounded local POM analysis.
+DevDoctor is a local developer diagnostics CLI. It detects project technologies, checks the installed tools and declared project requirements, and explains findings before you spend time debugging application code. It works with Java/Maven, Node.js, Python, Docker, Git and local TCP ports.
 
 ## Quick start
 
-Requires Node.js 22 or later. Node.js 22 and 24 LTS are the CI targets. Run from a trusted terminal and trusted project directory.
+Requires Node.js 22.11 or newer in the 22.x LTS line, or Node.js 24.10 or later. Node.js 22 and 24 are the CI targets. Run from a trusted terminal and trusted project directory.
 
 ```sh
 git clone https://github.com/SonCodeDao/devdoctor.git
 cd devdoctor
 npm ci --ignore-scripts
 node src/cli.js scan
-node src/cli.js scan --port 3000
+node src/cli.js scan --port 3000 --port 8080
 node src/cli.js scan --project ./my-project --json
 node src/cli.js scan --profile auto --project ./my-project
 ```
@@ -26,31 +26,38 @@ devdoctor --version
 devdoctor scan
 ```
 
-For a published version, download the package archive from [GitHub Releases](https://github.com/SonCodeDao/devdoctor/releases). For example, install v0.2.0 with `npm install -g ./devdoctor-local-0.2.0.tgz`. The package is not published to the npm registry.
+For a published version, download the package archive from [GitHub Releases](https://github.com/SonCodeDao/devdoctor/releases). For example, install v0.3.0 with `npm install -g ./devdoctor-local-0.3.0.tgz`. The package is not published to the npm registry.
 
 ## Scan profiles
 
 | Profile | Checks |
 | --- | --- |
-| `all` (default) | All available diagnostics |
-| `auto` | Detect Java/Maven or Node.js project markers; scan both ecosystems for mixed or unrecognized projects. Gradle-only projects skip Maven checks. |
+| `auto` (default) | Scan every detected ecosystem. If no supported markers are present, run general checks. Gradle-only projects skip Maven checks. |
+| `general` | Shared environment diagnostics only |
+| `all` | Run every specialty, useful for checking a development workstation. Missing unrelated tools can generate warnings. |
 | `java` | Java, Maven and Tomcat environment and selected project checks |
-| `node` | Node.js and npm checks |
+| `node` | Node.js and selected package manager, versions, engine requirements and lockfiles |
+| `python` | Python 3, interpreter-specific pip, virtual environment, project requirements and common package managers |
+| `docker` | Docker CLI, Compose, local Engine and project markers |
 
-Every profile includes Git, PATH, project markers and a loopback TCP probe.
+Every profile includes Git, PATH, project markers and loopback TCP probes. `--port` can be repeated; the default is 8080. Use `--verbose` to display informational hints as well as warnings.
 
 ```sh
-devdoctor scan --profile auto --project ./spring-app --port 8080
+devdoctor scan --project ./spring-app --port 8080
 devdoctor scan --profile java --project ./spring-app --json
-devdoctor scan --profile node --project ./web-app --port 3000
+devdoctor scan --profile node --project ./web-app --port 3000 --port 5173
+devdoctor scan --profile python --project ./api --verbose
+devdoctor scan --profile docker --project ./deployment --json
+devdoctor scan --profile all
 ```
 
 ## What it checks
 
 | Check | What it verifies |
 | --- | --- |
-| Java, javac, Maven, Node.js, npm, Git | Whether a fixed version command runs successfully |
-| PATH | Whether entries are absolute, nonempty, and accessible directories |
+| Git | Version command, effective commit identity and basic email format in a selected repository root (values remain private) |
+| PATH | Whether entries are absolute, nonempty, and accessible directories, with one-based problem positions |
+| Java, javac and Maven | Whether fixed version commands run successfully |
 | JAVA_HOME | Whether the configured JDK contains both the Java runtime and compiler files for your platform |
 | MAVEN_HOME | Whether the optional Maven installation directory contains the expected platform script |
 | Java toolchain | Whether `java` and `javac` report the same major version |
@@ -58,69 +65,78 @@ devdoctor scan --profile node --project ./web-app --port 3000
 | Maven wrapper | Whether the selected project contains the platform wrapper script and its configuration file |
 | Maven project Java | Whether the Maven runtime or PATH compiler meets a numeric Java requirement declared directly in the selected POM |
 | CATALINA_HOME | Whether a Tomcat startup script exists under the configured root |
-| Project markers | Presence of Maven, Gradle, Node.js, wrapper and Git markers |
-| TCP port | Whether a listener is reachable over IPv4 or IPv6 loopback |
+| Node.js | Runtime version against `engines.node`, `.nvmrc` and `.node-version` |
+| Node package manager | npm, pnpm, Yarn or Bun selection, exact `packageManager` version, `engines.npm` and conflicting lockfiles |
+| Python | Python 3 interpreter, its own pip and active virtual/Conda environment; uv, Poetry or Pipenv when detected |
+| Python project | PEP 440 `[project].requires-python` in `pyproject.toml` and numeric `.python-version` |
+| Docker | CLI and Compose versions, selected local Unix socket or Windows named pipe Engine ping |
+| Project markers | Presence of supported Java, Node.js, Python, Docker and Git project files |
+| TCP ports | Whether a listener is reachable over IPv4 or IPv6 loopback on each requested port |
 
 Statuses: `PASS`, `WARN`, `INFO`. Warnings include suggested actions. Missing optional tools may be normal for your project. Exit codes: `0` completed without warnings, `1` completed with warnings, `2` invalid input or execution error.
 
-### Example output (illustrative)
+### Example output (illustrative excerpt)
 
 ```text
-DevDoctor 0.3.0 | win32
-PASS  java            java version "21"
-PASS  javac           javac 21.0.5
-PASS  mvn             Apache Maven 3.9.9
-PASS  node            v22.16.0
-PASS  npm             10.9.2
-PASS  git             git version 2.47.3
-PASS  PATH            12 entries; all are accessible directories
-INFO  JAVA_HOME       Not set
-PASS  java-toolchain  java 21; javac 21 (matching major versions)
-INFO  MAVEN_HOME      Not set
-WARN  maven-java      java 21; Maven Java 17 (different major versions)
+DevDoctor 1.0.0 | win32 | java, node
+PASS  java               java version "21"
+PASS  javac              javac 21.0.5
+PASS  node               v22.16.0
+PASS  git                git version 2.47.3
+WARN  maven-java         java 21; Maven Java 17 (different major versions)
       → Check JAVA_HOME and Maven runtime selection; different JDKs may be intentional.
-PASS  maven-wrapper   Platform wrapper script and configuration file exist
 WARN  maven-project-java pom.xml declares Java 21 (maven.compiler.release); Maven Java 17 is older
       → Select a JDK 21 or newer through JAVA_HOME, PATH or Maven toolchains; verify the project's effective configuration.
-INFO  CATALINA_HOME   Not set
-INFO  project         pom.xml, .git
-WARN  tcp:8080        Local TCP listener detected
+PASS  node-engine        node 22.16.0 satisfies engines.node (>=22)
+WARN  tcp:8080           Local TCP listener detected
       → Check whether another service is using this port before starting your app.
 ```
 
 ### Troubleshooting
 
 - **A version command fails:** run the same command in your terminal. Check installation, PATH and execution permissions. On Windows, Maven and npm are invoked through the command interpreter because they may be batch wrappers.
-- **PATH warns:** remove stale or empty entries and use absolute paths. Reopen the terminal after updating the environment. DevDoctor reports counts without printing PATH contents.
+- **PATH warns:** review the one-based positions reported for stale or empty entries, use absolute paths and reopen the terminal after updating the environment. DevDoctor does not print PATH contents.
+- **Git identity warns:** configure the intended Git name and email in the selected repository. Reports indicate missing fields without exposing the values.
 - **JAVA_HOME, MAVEN_HOME or CATALINA_HOME warns:** verify that the variable points to the installation root and the expected files exist. `JAVA_HOME` should point to a full JDK containing both `java` and `javac`.
 - **Java and Maven versions differ:** compare `java -version`, `javac -version` and `mvn -version`. Verify your intended JDK and check PATH and JAVA_HOME. Different major versions may be intentional; matching versions only indicate a consistent major version.
 - **Maven project Java warns:** select a JDK that meets the compiler requirement declared in `pom.xml`. The check recognizes `maven.compiler.release`, `source` and `target` properties, direct Maven Compiler Plugin configuration, and `java.version` for projects using the Spring Boot starter parent. Simple local property references are resolved. Maven toolchains may intentionally use a different compiler.
 - **Maven wrapper warns:** restore the platform script (`mvnw` or `mvnw.cmd`) and `.mvn/wrapper/maven-wrapper.properties` from the trusted project repository. DevDoctor checks file presence without running the wrapper. See the [Apache Maven Wrapper documentation](https://maven.apache.org/tools/wrapper/).
+- **Node runtime or package manager warns:** select the version required by `package.json` and the version file. Review conflicting lockfiles before changing or installing dependencies.
+- **Python requirement or environment warns:** compare the selected interpreter with `pyproject.toml`, activate the intended `.venv` or Conda environment, and use that interpreter's pip or the detected project package manager.
+- **Docker Engine warns:** start the local Engine or Docker Desktop, verify the selected context and check supported socket permissions. Remote Docker contexts are reported as inconclusive without connection attempts.
 - **A port is occupied:** inspect the service listening locally before choosing a different port or stopping that service.
-- **JSON automation:** `devdoctor scan --json --port 3000` emits a report with `version`, `platform`, `checks` and `summary`. Treat exit code 1 as a completed scan with warnings. Consumers should handle additional check IDs (for example, `java-toolchain` and `maven-java`).
+- **JSON automation:** `devdoctor scan --json --port 3000` emits `version`, `platform`, `profiles`, `checks` and `summary`. Treat exit code 1 as a completed scan with warnings. Consumers should handle additional check IDs and use `--profile all` to request the full inventory explicitly.
+
+## Migrating from 0.3.0
+
+The default profile is now `auto`, which selects relevant specialties based on project markers and falls back to general checks. Use `devdoctor scan --profile all` for a complete inventory. JSON retains `version`, `platform`, `checks` and `summary` and adds `profiles`. The supported Node.js baseline is now 22.11 in the 22.x line or 24.10 and later.
 
 ## Development
 
 ```sh
 npm ci --ignore-scripts
 npm test
+npm run test:smoke -- node
 ```
 
-The built-in Node.js test runner covers missing commands, timeouts, environment paths, project detection, TCP probes, summary counts and CLI input validation. GitHub Actions runs independent jobs on Linux, Windows and macOS with Node.js 22 and 24. Consult the CI badge and workflow runs for actual results.
+The built-in Node.js test runner covers successful checks, missing commands, timeouts, malformed project files, incompatible versions, virtual environments, remote Docker contexts, local IPC/TCP probes, and CLI input validation. CI runs on pull requests, pushes to `main`, and manual dispatch, avoiding duplicate branch and pull request runs. It exercises real Node.js, Python and Java/Maven smoke scenarios on Linux, Windows and macOS, and the real Docker scenario on Linux. Run a matching smoke profile locally when the necessary tools are installed (`npm run test:smoke -- java python docker`). Consult workflow runs for actual results.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines and [SECURITY.md](SECURITY.md) for vulnerability reporting.
 
 ## Privacy and limits
 
-DevDoctor does not send diagnostics to a server, install project dependencies, or automatically fix your environment. It runs installed version commands using the local command lookup mechanism; use only with trusted executables, PATH and working directories. The TCP probe connects only to loopback and may appear in local service logs. Reports may contain information printed by local tools; review them before sharing publicly.
+DevDoctor runs read-only diagnostics using trusted local executables, PATH and project directories. It reads local project manifests with bounded file sizes, invokes version and metadata checks, and performs loopback TCP or local Docker IPC probes. Package manager version checks disable supported network and project-selection behaviors. DevDoctor does not install project dependencies, launch project scripts, send diagnostics to a server, or automatically fix your environment. Review output before sharing it.
 
-A closed loopback port does not guarantee availability on other network interfaces. Java version comparisons use reported major versions. POM analysis reads at most 256 KiB of local UTF-8 XML, rejects DTDs, and does not execute Maven or resolve external files. It checks direct declarations, not the effective POM, inherited properties, active profiles, plugin executions, toolchains, Java target support, or dependency compatibility. Unrecognized or failed version commands make comparisons inconclusive. Home checks and wrapper checks verify file presence without proving the files can execute or that the wrapper distribution is valid. Tomcat detection is limited to CATALINA_HOME. PATH checks do not verify ordering, directory permissions for every user, or executable identity.
+- Local manifest reads are limited to 256 KiB UTF-8. Maven analysis rejects DTDs and checks direct POM declarations. Effective POMs, inherited profiles, toolchains and dependency compatibility remain outside its scope.
+- Node checks compare standard SemVer declarations and numeric version files. Project-specific manager shims, workspaces and named aliases may need separate verification. Python compares standard PEP 440 project requirements and numeric version pins; Poetry-specific constraints and multi-version pins are not resolved.
+- Docker Engine checks use local Unix sockets or local Windows named pipes. Remote SSH and TCP contexts are skipped. Compose files are detected without parsing or running them.
+- Home and wrapper checks verify expected files. Tomcat detection relies on `CATALINA_HOME`. A closed loopback port does not guarantee availability on other interfaces or identify the owning process.
 
 ## Roadmap
 
-- Node.js project runtime and package manager requirements
 - Tomcat discovery and servlet namespace compatibility analysis
-- Python and container environment profiles
+- .NET, Gradle and database specialist checks
+- Deeper workspace and lockfile consistency diagnostics
 - Optional bilingual diagnostic explanations
 
 ## License
