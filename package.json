@@ -1,15 +1,41 @@
 {
   "name": "devdoctor-local",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Local, read-only developer environment diagnostics",
   "type": "module",
-  "bin": {"devdoctor": "src/cli.js"},
-  "scripts": {"test": "node --test", "scan": "node src/cli.js scan"},
-  "engines": {"node": ">=22"},
-  "repository": {"type": "git", "url": "git+https://github.com/SonCodeDao/devdoctor.git"},
-  "bugs": {"url": "https://github.com/SonCodeDao/devdoctor/issues"},
+  "bin": {
+    "devdoctor": "src/cli.js"
+  },
+  "scripts": {
+    "test": "node --test",
+    "scan": "node src/cli.js scan"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SonCodeDao/devdoctor.git"
+  },
+  "bugs": {
+    "url": "https://github.com/SonCodeDao/devdoctor/issues"
+  },
   "homepage": "https://github.com/SonCodeDao/devdoctor#readme",
-  "keywords": ["cli", "diagnostics", "developer-tools", "environment", "java", "nodejs"],
+  "keywords": [
+    "cli",
+    "diagnostics",
+    "developer-tools",
+    "environment",
+    "java",
+    "nodejs"
+  ],
   "license": "MIT",
-  "files": ["src", "README.md", "LICENSE"]
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "saxes": "6.0.0"
+  }
 }

@@ -5,7 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { checkTool, checkHome, checkPath, inspectProject, checkPort, probePort, scan, version } from '../src/diagnostics.js';
+import { checkTool, checkHome, checkJavaHome, checkMavenWrapper, checkPath, inspectProject, checkPort, probePort, scan, version } from '../src/diagnostics.js';
 test('version from stderr is recognized', () => assert.equal(checkTool('java', [], '', () => ({ status: 0, stderr: 'java 21' })).detail, 'java 21'));
 test('missing executable warns', () => assert.equal(checkTool('mvn', [], '', () => ({ error: { code: 'ENOENT' } })).status, 'warn'));
 test('timeout warns', () => assert.equal(checkTool('git', [], '', () => ({ error: { code: 'ETIMEDOUT' } })).status, 'warn'));
@@ -41,6 +41,24 @@ test('a directory named like an executable cannot validate a home', t => {
   fs.writeFileSync(path.join(root, 'bin', 'java.exe'), '');
   assert.equal(checkHome('JAVA_HOME', root, ['bin/java.exe']).status, 'pass');
 });
+test('JAVA_HOME requires a full JDK with platform-specific runtime and compiler files', () => {
+  assert.equal(checkJavaHome(undefined, 'linux').status, 'info');
+  assert.equal(checkJavaHome('/jdk', 'linux', p => path.basename(p) === 'java').status, 'warn');
+  assert.equal(checkJavaHome('/jdk', 'linux', p => ['java', 'javac'].includes(path.basename(p))).status, 'pass');
+  assert.equal(checkJavaHome('/jdk', 'win32', p => ['java.exe', 'javac.exe'].includes(path.basename(p))).status, 'pass');
+  assert.equal(checkJavaHome('/jdk', 'win32', p => ['java', 'javac'].includes(path.basename(p))).status, 'warn');
+});
+test('Maven wrapper distinguishes absent, complete and incomplete platform files', () => {
+  const root = path.resolve('project');
+  const exists = files => p => files.includes(path.relative(root, p).split(path.sep).join('/'));
+  const config = '.mvn/wrapper/maven-wrapper.properties';
+  assert.equal(checkMavenWrapper(root, 'linux', exists([])).status, 'info');
+  assert.equal(checkMavenWrapper(root, 'linux', exists(['mvnw', config])).status, 'pass');
+  assert.equal(checkMavenWrapper(root, 'win32', exists(['mvnw.cmd', config])).status, 'pass');
+  assert.match(checkMavenWrapper(root, 'win32', exists(['mvnw', config])).detail, /Missing mvnw\.cmd/);
+  assert.match(checkMavenWrapper(root, 'linux', exists(['mvnw'])).detail, /maven-wrapper.properties/);
+  assert.match(checkMavenWrapper(root, 'linux', exists([config])).detail, /Missing mvnw/);
+});
 test('project marker detected', () => assert.match(inspectProject('/project', p => path.basename(p) === 'pom.xml').detail, /pom.xml/));
 test('one open loopback warns', async () => assert.equal((await checkPort(8080, (_, host) => host === '::1' ? 'open' : 'closed')).status, 'warn'));
 test('both refused passes', async () => assert.equal((await checkPort(8080, () => 'closed')).status, 'pass'));
@@ -53,11 +71,109 @@ test('real local listener is detected', async () => {
 });
 test('scan returns correct counts', async () => {
   const r = await scan({ env: {}, run: () => ({ status: 0, stdout: 'version' }), exists: () => false, probe: () => 'closed' });
-  assert.deepEqual(r.summary, {pass: 6, warn: 1, info: 3});
+  assert.deepEqual(r.summary, {pass: 7, warn: 1, info: 8});
   assert.equal(r.checks.find(check => check.id === 'PATH').status, 'warn');
+});
+async function scanJava(responses, options = {}) {
+  const calls = [];
+  const report = await scan({
+    env: {}, exists: () => false, probe: () => 'closed',
+    run(name) {
+      calls.push(name);
+      return responses[name] || { status: 0, stdout: 'version' };
+    },
+    ...options,
+  });
+  return { checks: Object.fromEntries(report.checks.map(check => [check.id, check])), calls };
+}
+
+test('Java and Maven diagnostics compare major versions from full output without rerunning tools', async () => {
+  const { checks, calls } = await scanJava({
+    java: { status: 0, stderr: 'Picked up JAVA_TOOL_OPTIONS: -Xmx256m\nopenjdk version "21.0.5"' },
+    javac: { status: 0, stdout: 'javac 21.0.4' },
+    mvn: { status: 0, stdout: '\x1b[32mApache Maven 3.9.9\x1b[0m\nJava version: 17.0.12, vendor: Eclipse Adoptium, runtime: /private/jdk' },
+  });
+  assert.equal(checks['java-toolchain'].status, 'pass');
+  assert.equal(checks.java.detail, 'openjdk version "21.0.5"');
+  assert.equal(checks['maven-java'].status, 'warn');
+  assert.match(checks['maven-java'].detail, /java 21; Maven Java 17/);
+  assert.doesNotMatch(JSON.stringify(checks['maven-java']), /private/);
+  assert.equal(calls.filter(name => name === 'mvn').length, 1);
+  assert.equal(calls.filter(name => name === 'java').length, 1);
+});
+
+test('Java 8 legacy versions normalize correctly; mismatched compiler is warned', async () => {
+  const { checks } = await scanJava({
+    java: { status: 0, stderr: 'java version "1.8.0_402"' },
+    javac: { status: 0, stdout: 'javac 17.0.1' },
+    mvn: { status: 0, stdout: 'Apache Maven 3.8.8\nJava version: 1.8.0_402, vendor: Oracle' },
+  });
+  assert.equal(checks['java-toolchain'].status, 'warn');
+  assert.match(checks['java-toolchain'].detail, /java 8; javac 17/);
+  assert.equal(checks['maven-java'].status, 'pass');
+});
+
+test('missing tool or unrecognized versions leave comparisons inconclusive', async () => {
+  const { checks } = await scanJava({
+    java: { status: 0, stderr: 'openjdk 25-ea' },
+    javac: { status: 0, stdout: 'unknown compiler banner' },
+    mvn: { status: 1, stdout: 'Java version: 25' },
+  });
+  assert.equal(checks['java-toolchain'].status, 'info');
+  assert.equal(checks['maven-java'].status, 'info');
+  assert.equal(checks.mvn.status, 'warn');
+});
+
+test('scan identifies configured Maven home and recommends a complete wrapper if Maven is missing', async () => {
+  const wrapperFiles = [process.platform === 'win32' ? 'mvnw.cmd' : 'mvnw', 'maven-wrapper.properties'];
+  const { checks, calls } = await scanJava({ mvn: { error: { code: 'ENOENT' } } }, {
+    env: { MAVEN_HOME: '/maven' },
+    homeExists: p => path.basename(p) === (process.platform === 'win32' ? 'mvn.cmd' : 'mvn'),
+    projectFileExists: p => wrapperFiles.includes(path.basename(p)),
+  });
+  assert.equal(checks.MAVEN_HOME.status, 'pass');
+  assert.equal(checks['maven-wrapper'].status, 'pass');
+  assert.match(checks.mvn.hint, /project Maven wrapper/);
+  assert.ok(calls.every(name => !name.startsWith('mvnw')));
+});
+test('Java profile runs only Java, Maven and shared tools and evaluates project requirements', async () => {
+  const { checks, calls } = await scanJava({
+    java: { status: 0, stderr: 'openjdk version "17.0.1"' },
+    javac: { status: 0, stdout: 'javac 17.0.1' },
+    mvn: { status: 0, stdout: 'Apache Maven 3.9.9\nJava version: 17.0.1' },
+  }, { profile: 'java', readPom: () => '<project><properties><maven.compiler.release>21</maven.compiler.release></properties></project>' });
+  assert.deepEqual(calls, ['java', 'javac', 'mvn', 'git']);
+  assert.equal(checks['maven-project-java'].status, 'warn');
+  assert.match(checks['maven-project-java'].detail, /Java 21/);
+  assert.equal(checks.node, undefined);
+  assert.equal(checks.npm, undefined);
+});
+test('Node profile does not inspect or execute Java-related tools or files', async () => {
+  const { checks, calls } = await scanJava({}, { profile: 'node', readPom: () => { throw new Error('Unexpected POM read'); } });
+  assert.deepEqual(calls, ['node', 'npm', 'git']);
+  assert.equal(checks.java, undefined);
+  assert.equal(checks['maven-project-java'], undefined);
+  assert.equal(checks['tcp:8080'].status, 'pass');
+});
+test('automatic profile selects a single ecosystem, or all for mixed and unknown projects', async () => {
+  for (const [markers, expected] of [
+    [['pom.xml'], ['java', 'javac', 'mvn', 'git']],
+    [['package.json'], ['node', 'npm', 'git']],
+    [['build.gradle'], ['java', 'javac', 'git']],
+    [['pom.xml', 'package.json'], ['java', 'javac', 'mvn', 'node', 'npm', 'git']],
+    [[], ['java', 'javac', 'mvn', 'node', 'npm', 'git']],
+  ]) {
+    const { calls } = await scanJava({}, { profile: 'auto', projectFileExists: p => markers.includes(path.basename(p)) });
+    assert.deepEqual(calls, expected);
+  }
 });
 test('invalid port exits 2', () => assert.equal(spawnSync(process.execPath, ['src/cli.js','scan','--port','0']).status, 2));
 test('help exits 0', () => assert.equal(spawnSync(process.execPath, ['src/cli.js','--help']).status, 0));
+test('invalid CLI profile exits 2', () => {
+  const r = spawnSync(process.execPath, ['src/cli.js', 'scan', '--profile', 'unsupported'], { encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /Profile must be/);
+});
 test('CLI version uses package metadata', () => {
   const r = spawnSync(process.execPath, ['src/cli.js', '--version'], { encoding: 'utf8' });
   assert.equal(r.status, 0);
