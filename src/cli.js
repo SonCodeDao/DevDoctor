@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { scan } from './diagnostics.js';
-const help = `DevDoctor 0.1.0\nLocal developer environment diagnostics\n\nUsage: devdoctor scan [--json] [--port 8080] [--project PATH]\n       devdoctor --help\n\nRuns fixed version commands and local TCP probes. No automatic fixes.\nExit codes: 0 = scan completed, 1 = warnings, 2 = invalid usage/error.`;
+import { scan, version } from './diagnostics.js';
+const help = `DevDoctor ${version}\nLocal developer environment diagnostics\n\nUsage: devdoctor scan [--json] [--port 8080] [--project PATH]\n       devdoctor --help\n       devdoctor --version\n\nRuns fixed version commands, local environment checks and TCP probes. No automatic fixes.\nExit codes: 0 = scan completed, 1 = warnings, 2 = invalid usage/error.`;
 async function main(args) {
+  if (args.length === 1 && ['--version', '-v'].includes(args[0])) { console.log(version); return; }
   if (!args.length || args.includes('--help') || args.includes('-h')) { console.log(help); return; }
   if (args[0] !== 'scan') throw new Error('Unknown command. Use --help.');
   let json = false, port = 8080, dir = process.cwd();
@@ -18,7 +19,7 @@ async function main(args) {
       const value = args[++i];
       if (!value || value.startsWith('--')) throw new Error('--project requires a directory.');
       dir = path.resolve(value);
-      if (!fs.statSync(dir).isDirectory()) throw new Error('Project path must be a directory.');
+      if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error('Project path must be an existing directory.');
     } else throw new Error(`Unknown option: ${arg}`);
   }
   const report = await scan({ dir, port });

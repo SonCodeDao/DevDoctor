@@ -1,11 +1,15 @@
 {
   "name": "devdoctor-local",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local, read-only developer environment diagnostics",
   "type": "module",
   "bin": {"devdoctor": "src/cli.js"},
   "scripts": {"test": "node --test", "scan": "node src/cli.js scan"},
-  "engines": {"node": ">=20"},
+  "engines": {"node": ">=22"},
+  "repository": {"type": "git", "url": "git+https://github.com/SonCodeDao/devdoctor.git"},
+  "bugs": {"url": "https://github.com/SonCodeDao/devdoctor/issues"},
+  "homepage": "https://github.com/SonCodeDao/devdoctor#readme",
+  "keywords": ["cli", "diagnostics", "developer-tools", "environment", "java", "nodejs"],
   "license": "MIT",
   "files": ["src", "README.md", "LICENSE"]
 }
