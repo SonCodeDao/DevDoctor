@@ -9,3 +9,5 @@ Include the affected version, reproduction steps, expected impact and relevant s
 DevDoctor executes installed tools using the local environment, reads bounded project manifests, and performs loopback TCP and local Docker IPC probes. Remote Docker endpoints are skipped. Run it in trusted working directories with trusted PATH entries. Review reports before sharing them.
 
 Repairs are opt-in and require an explicit interactive confirmation after a preview. The initial automated repair creates a new project-local Python environment only; it will not overwrite an existing environment or automatically remove a partial environment after a failure. Preview mode does not modify the project. Bulk repair is preview-only. No credentials, security settings or system-wide environment variables are modified.
+
+Runtime repair files are also opt-in and created exclusively. They contain local paths and should not be shared or committed. Only explicit repaired verification or native command execution applies them to child process environments. Review local repair files before using them in an untrusted project.

@@ -28,17 +28,17 @@ const projectMarkers = {
   database: [],
 };
 const dependencyManagers = ['npm', 'pnpm', 'yarn', 'bun', 'uv', 'poetry', 'pipenv'];
-export function runVersion(name, args, { cwd, timeout = 4000 } = {}) {
+export function runVersion(name, args, { cwd, timeout = 4000, env } = {}) {
   // Only fixed version commands are sent through the Windows command interpreter.
   const batch = process.platform === 'win32' && (name === 'mvn' || dependencyManagers.includes(name));
   if (batch && (args.length !== 1 || args[0] !== (name === 'mvn' ? '-version' : '--version'))) {
     return { error: { code: 'EINVAL' } };
   }
-  const options = { encoding: 'utf8', timeout, windowsHide: true, cwd };
+  const options = { encoding: 'utf8', timeout, windowsHide: true, cwd, env };
   if (name === 'dotnet') options.env = { ...process.env, DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1', DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false', DOTNET_ADD_GLOBAL_TOOLS_TO_PATH: 'false', DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: 'true' };
   if (dependencyManagers.includes(name)) {
     options.cwd = path.dirname(process.execPath);
-    options.env = { ...process.env, COREPACK_ENABLE_NETWORK: '0', COREPACK_ENABLE_PROJECT_SPEC: '0',
+    options.env = { ...(env || process.env), COREPACK_ENABLE_NETWORK: '0', COREPACK_ENABLE_PROJECT_SPEC: '0',
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', YARN_ENABLE_NETWORK: '0', YARN_IGNORE_PATH: '1',
       npm_config_offline: 'true', npm_config_manage_package_manager_versions: 'false', npm_config_update_notifier: 'false',
       UV_OFFLINE: 'true', PIP_DISABLE_PIP_VERSION_CHECK: '1' };

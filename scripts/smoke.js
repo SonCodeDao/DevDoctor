@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { planRemediation, executeRemediation } from '../src/remediation.js';
 import { runVersion } from '../src/diagnostics.js';
+import { planRuntimeRepair, executeRuntimeRepair } from '../src/runtime-repair.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const scenarios = {
@@ -50,6 +51,19 @@ for (const name of selected) {
     for (const check of report.checks) counts[check.status]++;
     assert.deepEqual(report.summary, counts);
     assert.equal(command.status, counts.warn ? 1 : 0);
+    if (name === 'java' || name === 'node') {
+      const plan = planRuntimeRepair(name === 'java' ? 'JAVA_HOME' : 'node-engine', { dir: directory, run: runVersion, jdk: process.env.JAVA_HOME, nodeHome: path.dirname(process.execPath) });
+      assert.equal(plan.status, 'ready', plan.reason);
+      const outcome = await executeRuntimeRepair(plan, { run: runVersion, confirm: async () => true });
+      assert.equal(outcome.status, 'resolved', outcome.detail);
+      const verification = spawnSync(process.execPath, [cli, 'verify', '--repaired', '--profile', name, '--project', directory, '--json', '--port', '65535'], { encoding: 'utf8', timeout: 60000 });
+      assert.ok([0, 1].includes(verification.status), verification.stderr);
+      const repaired = JSON.parse(verification.stdout);
+      for (const id of scenario.pass) assert.equal(repaired.checks.find(check => check.id === id)?.status, 'pass', `${name} repaired verification: ${id}`);
+      const launched = spawnSync(process.execPath, [cli, 'run', '--project', directory, '--', name, name === 'java' ? '-version' : '--version'], { encoding: 'utf8', timeout: 30000 });
+      assert.equal(launched.status, 0, launched.stderr);
+      console.log(`${name} isolated runtime repair and verification passed`);
+    }
     if (name === 'python') {
       const preview = spawnSync(process.execPath, [cli, 'fix', 'python-venv', '--dry-run', '--project', directory], { encoding: 'utf8', timeout: 30000 });
       assert.equal(preview.status, 0, preview.stdout || preview.stderr);

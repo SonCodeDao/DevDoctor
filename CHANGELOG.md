@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.1.0 — Unreleased
+## 1.2.0 — Unreleased
+
+- Add confirmed project-local JDK, Node.js and conservative PATH repairs with exclusive creation of configuration files.
+- Add `verify --repaired` and native-command `run` to apply a repair in a child environment without modifying system settings.
+- Check Java runtime/compiler agreement and direct Maven requirements; check Node engines and numeric project version pins before creating a repair.
+
+## 1.1.0 — Released 2026-12-18
 
 - Add .NET SDK selection, Gradle wrapper checks, and local database listener diagnostics.
 - Add `explain`, `fix --dry-run` and `verify`; offer a confirmed project-local Python virtual environment creation and post-creation verification.

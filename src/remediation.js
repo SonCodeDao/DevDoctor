@@ -26,8 +26,10 @@ export function explainIssue(id, check) {
     : ['export JAVA_HOME=/path/to/jdk', 'export PATH="$JAVA_HOME/bin:$PATH"', 'java -version', 'javac -version'])
     : id === 'git-identity' ? ['git config --local user.name "Your name"', 'git config --local user.email "you@example.com"']
       : id === 'python-venv' ? ['devdoctor fix python-venv --dry-run', 'devdoctor fix python-venv', process.platform === 'win32' ? '.\\.venv\\Scripts\\Activate.ps1' : '. .venv/bin/activate'] : [];
+  const runtime = ['PATH', 'JAVA_HOME', 'java-toolchain', 'maven-project-java', 'node-engine', 'node-version-file'].includes(id);
+  if (runtime) commands.push(`devdoctor fix ${id} --dry-run`, 'devdoctor verify --repaired');
   return { id, severity: check?.status || 'unknown', evidence: check?.detail || 'No current finding supplied', likelyCause: cause, solution, commands, verification,
-    supportedPlatforms: ['Windows', 'Linux', 'macOS'], remediation: id === 'python-venv' ? 'Conditional project-local repair' : 'Manual guidance', permissions: id === 'python-venv' ? 'Write access to selected project' : 'Depends on the manual action', sideEffects: id === 'python-venv' ? 'Creates .venv and bootstraps bundled pip; no project dependencies installed' : 'Review manual changes before applying', recovery: id === 'python-venv' ? 'Inspect and remove only the newly created .venv if needed.' : 'Keep a record of configuration changes so they can be reversed.' };
+    supportedPlatforms: ['Windows', 'Linux', 'macOS'], remediation: id === 'python-venv' || runtime ? 'Conditional project-local repair' : 'Manual guidance', permissions: id === 'python-venv' || runtime ? 'Write access to selected project' : 'Depends on the manual action', sideEffects: id === 'python-venv' ? 'Creates .venv and bootstraps bundled pip; no project dependencies installed' : runtime ? 'Creates a project-specific repair file; applies only to child processes' : 'Review manual changes before applying', recovery: id === 'python-venv' ? 'Inspect and remove only the newly created .venv if needed.' : runtime ? 'Remove the corresponding .devdoctor repair file.' : 'Keep a record of configuration changes so they can be reversed.' };
 }
 
 function existsEvenLink(name) {
