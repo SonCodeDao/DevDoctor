@@ -7,3 +7,5 @@ Report security vulnerabilities privately using [GitHub private vulnerability re
 Include the affected version, reproduction steps, expected impact and relevant sanitized evidence. Do not include credentials, tokens or personal information.
 
 DevDoctor executes installed tools using the local environment, reads bounded project manifests, and performs loopback TCP and local Docker IPC probes. Remote Docker endpoints are skipped. Run it in trusted working directories with trusted PATH entries. Review reports before sharing them.
+
+Repairs are opt-in and require an explicit interactive confirmation after a preview. The initial automated repair creates a new project-local Python environment only; it will not overwrite an existing environment or automatically remove a partial environment after a failure. Preview mode does not modify the project. Bulk repair is preview-only. No credentials, security settings or system-wide environment variables are modified.

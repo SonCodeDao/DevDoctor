@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.0.0 — Unreleased
+## 1.1.0 — Unreleased
+
+- Add .NET SDK selection, Gradle wrapper checks, and local database listener diagnostics.
+- Add `explain`, `fix --dry-run` and `verify`; offer a confirmed project-local Python virtual environment creation and post-creation verification.
+- Require interactive consent, reserve only a new `.venv` path, and provide explicit recovery guidance on failure. Bulk repair remains preview-only.
+- Add reproducible simulated benchmark cases and remediation safety tests.
+
+## 1.0.0 — Released 2026-12-18
 
 - Add focused Python and Docker diagnostic profiles and a general environment profile.
 - Default to automatic multi-ecosystem project detection, with general checks for unknown projects; retain explicit `all` for a full inventory.

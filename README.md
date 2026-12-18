@@ -39,6 +39,9 @@ For a published version, download the package archive from [GitHub Releases](htt
 | `node` | Node.js and selected package manager, versions, engine requirements and lockfiles |
 | `python` | Python 3, interpreter-specific pip, virtual environment, project requirements and common package managers |
 | `docker` | Docker CLI, Compose, local Engine and project markers |
+| `dotnet` | Installed SDK inventory and SDK selected in the project directory |
+| `gradle` | Java toolchain and local Gradle wrapper completeness and declared distribution |
+| `database` | Local listener checks on PostgreSQL, MySQL, Redis and SQL Server standard ports |
 
 Every profile includes Git, PATH, project markers and loopback TCP probes. `--port` can be repeated; the default is 8080. Use `--verbose` to display informational hints as well as warnings.
 
@@ -49,6 +52,9 @@ devdoctor scan --profile node --project ./web-app --port 3000 --port 5173
 devdoctor scan --profile python --project ./api --verbose
 devdoctor scan --profile docker --project ./deployment --json
 devdoctor scan --profile all
+devdoctor scan --profile dotnet --project ./dotnet-app
+devdoctor scan --profile gradle --project ./gradle-app
+devdoctor scan --profile database --database postgres
 ```
 
 ## What it checks
@@ -111,12 +117,35 @@ WARN  tcp:8080           Local TCP listener detected
 
 The default profile is now `auto`, which selects relevant specialties based on project markers and falls back to general checks. Use `devdoctor scan --profile all` for a complete inventory. JSON retains `version`, `platform`, `checks` and `summary` and adds `profiles`. The supported Node.js baseline is now 22.11 in the 22.x line or 24.10 and later.
 
+## Troubleshoot and repair
+
+Use the check ID printed in the scan (case-sensitive).
+
+```sh
+devdoctor scan --profile python --project ./api
+devdoctor explain python-venv --profile python --project ./api
+devdoctor fix python-venv --dry-run --project ./api
+devdoctor fix python-venv --project ./api
+devdoctor verify --profile python --project ./api
+devdoctor fix --all --dry-run --project ./api
+```
+
+| Issue | Repair | Verification and recovery |
+| --- | --- | --- |
+| `python-venv` (missing project-local environment) | Create a new `.venv` using a compatible detected base Python 3 interpreter after typing `yes` interactively. No pre-existing file, symlink or directory is overwritten. Requires project write access. | Verify the actual environment prefix, `pyvenv.cfg`, and bundled pip. Activate it in your shell, then run `verify`. Inspect and remove only the newly created environment if recovery is required. |
+| PATH, JAVA_HOME, runtime conflicts, Git identity, Docker, Gradle, database and other checks | Manual explanation and suggested action; automated modification unavailable. | Re-run the relevant profile after following trusted setup instructions. |
+
+Dry-run displays the intended directory and command without creating it. Bulk repair is preview-only. Noninteractive execution cannot confirm repairs. The virtual environment operation bootstraps bundled pip locally (no project dependencies or downloaded scripts are executed). Failed repairs can leave a new or incomplete `.venv`; the tool reports recovery guidance and does not automatically remove files.
+
+Database probes connect only to loopback. A reachable listener cannot establish that it is the expected database, authenticate, or execute queries. Use `--database postgres` (or `mysql`, `redis`, `sqlserver`) to warn about an explicitly required standard port. Gradle wrapper checks do not run scripts, load JARs, or download distributions. .NET uses SDK selection in the specified directory without running builds.
+
 ## Development
 
 ```sh
 npm ci --ignore-scripts
 npm test
 npm run test:smoke -- node
+npm run benchmark
 ```
 
 The built-in Node.js test runner covers successful checks, missing commands, timeouts, malformed project files, incompatible versions, virtual environments, remote Docker contexts, local IPC/TCP probes, and CLI input validation. CI runs on pull requests, pushes to `main`, and manual dispatch, avoiding duplicate branch and pull request runs. It exercises real Node.js, Python and Java/Maven smoke scenarios on Linux, Windows and macOS, and the real Docker scenario on Linux. Run a matching smoke profile locally when the necessary tools are installed (`npm run test:smoke -- java python docker`). Consult workflow runs for actual results.
@@ -135,7 +164,7 @@ DevDoctor runs read-only diagnostics using trusted local executables, PATH and p
 ## Roadmap
 
 - Tomcat discovery and servlet namespace compatibility analysis
-- .NET, Gradle and database specialist checks
+- Deeper .NET requirements, Gradle compatibility and database protocol checks
 - Deeper workspace and lockfile consistency diagnostics
 - Optional bilingual diagnostic explanations
 
