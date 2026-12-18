@@ -7,6 +7,7 @@ import { scanNodeProject } from './node-project.js';
 import { scanPythonProject } from './python-project.js';
 import { dockerMarkers, scanDockerProject } from './docker-project.js';
 import { commandOutput, finding as result } from './check-utils.js';
+import { databasePorts, checkDatabase, scanDotnet, scanGradle } from './additional-specialties.js';
 
 export const version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const definitions = [
@@ -15,23 +16,26 @@ const definitions = [
   ['mvn', ['-version'], 'Install Maven or use the project Maven wrapper if available.'],
   ['git', ['--version'], 'Install Git and reopen your terminal.'],
 ];
-const specialties = ['java', 'node', 'python', 'docker'];
+const specialties = ['java', 'node', 'python', 'docker', 'dotnet', 'gradle', 'database'];
 export const profiles = ['auto', 'general', 'all', ...specialties];
 const projectMarkers = {
   maven: ['pom.xml', 'mvnw', 'mvnw.cmd'],
-  gradle: ['build.gradle', 'build.gradle.kts'],
+  gradle: ['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradlew', 'gradlew.bat'],
   node: ['package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb', '.nvmrc', '.node-version'],
   python: ['pyproject.toml', 'requirements.txt', 'setup.py', 'setup.cfg', 'Pipfile', 'Pipfile.lock', 'poetry.lock', 'uv.lock', '.python-version', '.venv/pyvenv.cfg'],
   docker: dockerMarkers,
+  dotnet: ['global.json', 'Directory.Build.props', 'Directory.Packages.props'],
+  database: [],
 };
 const dependencyManagers = ['npm', 'pnpm', 'yarn', 'bun', 'uv', 'poetry', 'pipenv'];
-export function runVersion(name, args) {
+export function runVersion(name, args, { cwd, timeout = 4000 } = {}) {
   // Only fixed version commands are sent through the Windows command interpreter.
   const batch = process.platform === 'win32' && (name === 'mvn' || dependencyManagers.includes(name));
   if (batch && (args.length !== 1 || args[0] !== (name === 'mvn' ? '-version' : '--version'))) {
     return { error: { code: 'EINVAL' } };
   }
-  const options = { encoding: 'utf8', timeout: 4000, windowsHide: true };
+  const options = { encoding: 'utf8', timeout, windowsHide: true, cwd };
+  if (name === 'dotnet') options.env = { ...process.env, DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_NOLOGO: '1', DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1', DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false', DOTNET_ADD_GLOBAL_TOOLS_TO_PATH: 'false', DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: 'true' };
   if (dependencyManagers.includes(name)) {
     options.cwd = path.dirname(process.execPath);
     options.env = { ...process.env, COREPACK_ENABLE_NETWORK: '0', COREPACK_ENABLE_PROJECT_SPEC: '0',
@@ -193,19 +197,25 @@ export async function scan({
   dir = process.cwd(), port = 8080, ports = [port], profile = 'auto', env = process.env, run = runVersion, exists = fs.existsSync,
   homeExists = exists === fs.existsSync ? isFile : exists,
   projectFileExists = exists === fs.existsSync ? isFile : exists,
-  directoryExists = isDirectory, probe = probePort, readPom, readProjectFile, dockerProbe,
+  directoryExists = isDirectory, probe = probePort, readPom, readProjectFile, dockerProbe, database,
 } = {}) {
   if (!profiles.includes(profile)) throw new Error(`Profile must be one of: ${profiles.join(', ')}.`);
+  if (database !== undefined && !Object.hasOwn(databasePorts, database)) throw new Error('Unknown database service.');
   if (!Array.isArray(ports) || !ports.length || ports.some(value => !Number.isInteger(value) || value < 1 || value > 65535)) {
     throw new Error('Ports must be integers between 1 and 65535.');
   }
   const hasMarker = key => projectMarkers[key].some(marker => projectFileExists(path.join(dir, marker)));
   const mavenProject = profile === 'auto' && hasMarker('maven');
   const gradleProject = profile === 'auto' && hasMarker('gradle');
-  const detected = profile === 'auto' ? specialties.filter(name => name === 'java' ? mavenProject || gradleProject : hasMarker(name)) : [];
-  const selectedProfiles = profile === 'all' ? specialties : profile === 'auto' ? (detected.length ? detected : ['general']) : [profile];
-  const includesJava = selectedProfiles.includes('java');
-  const includesMaven = includesJava && !(profile === 'auto' && gradleProject && !mavenProject);
+  let dotnetProject = false;
+  if (profile === 'auto') {
+    try { dotnetProject = fs.readdirSync(dir, { withFileTypes: true }).some(entry => entry.isFile() && /\.(?:csproj|fsproj|vbproj|sln|slnx)$/i.test(entry.name)); } catch { /* Other markers still apply. */ }
+  }
+  const detected = profile === 'auto' ? specialties.filter(name => name === 'java' ? mavenProject || gradleProject : name === 'dotnet' ? dotnetProject || hasMarker(name) : name === 'database' ? Boolean(database) : hasMarker(name)) : [];
+  const selectedProfiles = profile === 'all' ? [...specialties] : profile === 'auto' ? (detected.length ? detected : ['general']) : [profile];
+  if (database && !selectedProfiles.includes('database')) selectedProfiles.push('database');
+  const includesJava = selectedProfiles.includes('java') || selectedProfiles.includes('gradle');
+  const includesMaven = selectedProfiles.includes('java') && !(profile === 'auto' && gradleProject && !mavenProject);
   const javaVersions = {};
   const wrapper = includesMaven ? checkMavenWrapper(dir, process.platform, projectFileExists) : undefined;
   const selected = definitions.filter(([name]) => name === 'git' || (includesJava && (name !== 'mvn' || includesMaven)));
@@ -236,6 +246,11 @@ export async function scan({
   if (selectedProfiles.includes('node')) checks.push(...scanNodeProject({ dir, run, exists: projectFileExists, read: readProjectFile }));
   if (selectedProfiles.includes('python')) checks.push(...scanPythonProject({ dir, env, run, exists: projectFileExists, read: readProjectFile }));
   if (selectedProfiles.includes('docker')) checks.push(...await scanDockerProject({ dir, env, run, exists: projectFileExists, probe: dockerProbe }));
+  if (selectedProfiles.includes('dotnet')) checks.push(...scanDotnet(dir, run));
+  if (selectedProfiles.includes('gradle')) checks.push(...scanGradle(dir, process.platform, projectFileExists, readProjectFile));
+  if (selectedProfiles.includes('database') || database) {
+    for (const service of database ? [database] : Object.keys(databasePorts)) checks.push(await checkDatabase(service, probe, Boolean(database)));
+  }
   checks.push(inspectProject(dir, exists));
   for (const selectedPort of new Set(ports)) checks.push(await checkPort(selectedPort, probe));
   const summary = { pass: 0, warn: 0, info: 0 };

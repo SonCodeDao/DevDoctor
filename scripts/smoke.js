@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { planRemediation, executeRemediation } from '../src/remediation.js';
+import { runVersion } from '../src/diagnostics.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const scenarios = {
@@ -23,10 +25,14 @@ const scenarios = {
     files: { 'compose.yaml': 'services: {}\n' },
     pass: ['docker', 'docker-compose', 'docker-engine'],
   },
+  dotnet: {
+    files: { 'sample.csproj': '<Project Sdk="Microsoft.NET.Sdk" />' },
+    pass: ['dotnet', 'dotnet-sdk'],
+  },
 };
 
 const selected = process.argv.slice(2);
-assert.ok(selected.length && selected.every(name => Object.hasOwn(scenarios, name)), 'Specify one or more smoke profiles: java, node, python, docker');
+assert.ok(selected.length && selected.every(name => Object.hasOwn(scenarios, name)), 'Specify one or more smoke profiles: java, node, python, docker, dotnet');
 
 for (const name of selected) {
   const scenario = scenarios[name];
@@ -44,6 +50,18 @@ for (const name of selected) {
     for (const check of report.checks) counts[check.status]++;
     assert.deepEqual(report.summary, counts);
     assert.equal(command.status, counts.warn ? 1 : 0);
+    if (name === 'python') {
+      const preview = spawnSync(process.execPath, [cli, 'fix', 'python-venv', '--dry-run', '--project', directory], { encoding: 'utf8', timeout: 30000 });
+      assert.equal(preview.status, 0, preview.stdout || preview.stderr);
+      assert.equal(JSON.parse(preview.stdout).status, 'ready');
+      assert.equal(fs.existsSync(path.join(directory, '.venv')), false);
+      // This is a disposable test fixture, never a user project or system environment.
+      const plan = planRemediation('python-venv', { dir: directory, run: runVersion });
+      const outcome = await executeRemediation(plan, { run: runVersion, confirm: async () => true });
+      assert.equal(outcome.status, 'resolved', outcome.detail);
+      assert.equal(fs.existsSync(path.join(directory, '.venv', 'pyvenv.cfg')), true);
+      console.log('python isolated .venv creation and post-repair verification passed');
+    }
     console.log(`${name} live smoke passed (${scenario.pass.length} expected successful diagnostics)`);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });

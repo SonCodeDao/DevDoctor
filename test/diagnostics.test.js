@@ -191,7 +191,7 @@ test('automatic profile selects relevant ecosystems, or general checks for unkno
   for (const [markers, expected, selectedProfiles] of [
     [['pom.xml'], ['java', 'javac', 'mvn', 'git'], ['java']],
     [['package.json'], ['git', 'node', 'npm'], ['node']],
-    [['build.gradle'], ['java', 'javac', 'git'], ['java']],
+    [['build.gradle'], ['java', 'javac', 'git'], ['java', 'gradle']],
     [['pom.xml', 'package.json'], ['java', 'javac', 'mvn', 'git', 'node', 'npm'], ['java', 'node']],
     [['pyproject.toml', 'Dockerfile'], undefined, ['python', 'docker']],
     [[], ['git'], ['general']],

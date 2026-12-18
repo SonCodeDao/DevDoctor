@@ -28,6 +28,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: npm run test:smoke -- node python java
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - run: npm run test:smoke -- node python java dotnet
+      - run: npm run benchmark
       - if: runner.os == 'Linux'
         run: npm run test:smoke -- docker

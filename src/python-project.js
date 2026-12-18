@@ -4,15 +4,15 @@ import { parse } from 'smol-toml';
 import { satisfies, valid, validRange } from '@renovatebot/pep440';
 import { commandFailure, commandOutput, finding, readTextFile } from './check-utils.js';
 
-const metadataScript = [
+export const metadataScript = [
   'import json, os, sys',
   'v = sys.version_info',
   'suffix = {"alpha":"a", "beta":"b", "candidate":"rc", "final":""}[v.releaselevel]',
   'version = "%d.%d.%d" % v[:3] + (suffix + str(v.serial) if suffix else "")',
-  'print(json.dumps({"version":version,"prefix":os.path.realpath(sys.prefix),"basePrefix":os.path.realpath(getattr(sys,"base_prefix",sys.prefix))}))',
+  'print(json.dumps({"version":version,"prefix":os.path.realpath(sys.prefix),"basePrefix":os.path.realpath(getattr(sys,"base_prefix",sys.prefix)),"executable":sys.executable}))',
 ].join('\n');
 
-function findPython(run, platform, env) {
+export function findPython(run, platform, env) {
   const candidates = platform === 'win32' ? [['python', []], ['py', ['-3']], ['python3', []]]
     : env.VIRTUAL_ENV || env.CONDA_PREFIX ? [['python', []], ['python3', []]] : [['python3', []], ['python', []]];
   let allMissing = true;
@@ -61,7 +61,7 @@ function virtualEnvironment(interpreter, env, dir, exists, platform) {
   return finding(id, 'info', 'Selected Python uses its base environment', 'Use a virtual environment when installing project dependencies.');
 }
 
-function projectRequirement(dir, version, read) {
+export function projectRequirement(dir, version, read = readTextFile) {
   const id = 'python-requires';
   try {
     const text = read(path.join(dir, 'pyproject.toml'));
@@ -81,7 +81,7 @@ function projectRequirement(dir, version, read) {
   }
 }
 
-function versionPin(dir, version, read) {
+export function versionPin(dir, version, read = readTextFile) {
   const id = 'python-version-file';
   try {
     const text = read(path.join(dir, '.python-version'));
