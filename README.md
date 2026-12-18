@@ -119,6 +119,21 @@ The default profile is now `auto`, which selects relevant specialties based on p
 
 ## Troubleshoot and repair
 
+### Project-local runtime repairs (1.2.0)
+
+```sh
+devdoctor fix JAVA_HOME --jdk /path/to/jdk --project ./app --dry-run
+devdoctor fix JAVA_HOME --jdk /path/to/jdk --project ./app
+devdoctor fix node-engine --node-home /path/to/node/bin --project ./web --dry-run
+devdoctor fix PATH --project ./app --dry-run
+devdoctor verify --repaired --profile java --project ./app
+devdoctor run --project ./app -- java -version
+```
+
+The Java repair validates the chosen runtime and compiler and checks direct Maven requirements. If `--jdk` is omitted, DevDoctor attempts to discover the currently selected JDK. The Node repair requires the directory containing an installed Node executable and checks declared project engine and numeric version constraints. PATH repair removes only empty and exact duplicate entries in the child environment; unavailable and relative paths require manual review.
+
+After confirmation, each repair creates a new `.devdoctor-java.json`, `.devdoctor-node.json` or `.devdoctor-path.json` in the selected project. Existing repair files are never overwritten. `verify --repaired` and `run` apply them only to child processes. `run` launches native executables without a shell; Windows batch wrappers are not supported by this command. Existing shell sessions and system settings remain unchanged. Repair files contain local installation paths; keep them out of version control. Delete the corresponding repair file to undo the selection. Normal scans do not load repair files.
+
 Use the check ID printed in the scan (case-sensitive).
 
 ```sh

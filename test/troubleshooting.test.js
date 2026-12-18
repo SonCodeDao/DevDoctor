@@ -56,7 +56,7 @@ test('manual repair, failed execution and recovery guidance are explicit', async
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'devdoctor-failed-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   assert.equal(planRemediation('PATH', { dir, run: () => {} }).status, 'unavailable');
-  assert.equal(explainIssue('PATH').remediation, 'Manual guidance');
+  assert.equal(explainIssue('docker-engine').remediation, 'Manual guidance');
   const target = path.join(dir, '.venv');
   const outcome = await executeRemediation({ id: 'python-venv', status: 'ready', target, command: [path.join(dir, 'python'), '-I', '-m', 'venv', target], recovery: 'Remove only new directory' }, { run: () => ({ status: 1 }), confirm: async () => true });
   assert.equal(outcome.status, 'failed'); assert.match(outcome.recovery, /Remove only new/);
@@ -66,7 +66,7 @@ test('CLI bulk repair cannot execute and unsupported preview leaves project unto
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bulk = spawnSync(process.execPath, ['src/cli.js', 'fix', '--all', '--project', dir], { encoding: 'utf8' });
   assert.equal(bulk.status, 2);
-  const preview = spawnSync(process.execPath, ['src/cli.js', 'fix', 'PATH', '--dry-run', '--project', dir], { encoding: 'utf8' });
+  const preview = spawnSync(process.execPath, ['src/cli.js', 'fix', 'docker-engine', '--dry-run', '--project', dir], { encoding: 'utf8' });
   assert.equal(preview.status, 1);
   assert.equal(JSON.parse(preview.stdout).status, 'unavailable');
   assert.deepEqual(fs.readdirSync(dir), []);
